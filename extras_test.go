@@ -19,7 +19,9 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("创建管道失败: %v", err)
 	}
 	old := os.Stdout
+	oldLog := logOut
 	os.Stdout = w
+	logOut = w // logf 写入 logOut 而非实时读取 os.Stdout，须一并重定向才能捕获
 	done := make(chan string, 1)
 	go func() {
 		b, _ := io.ReadAll(r)
@@ -28,6 +30,7 @@ func captureStdout(t *testing.T, fn func()) string {
 	fn()
 	_ = w.Close()
 	os.Stdout = old
+	logOut = oldLog
 	return <-done
 }
 
@@ -61,6 +64,20 @@ func TestInitLoggerQuiet(t *testing.T) {
 			t.Errorf("日志文件缺少 %q", want)
 		}
 	}
+}
+
+// TestWriteStatusFailureWarnOnce 验证状态文件写失败时告警一次且不重复刷屏。
+func TestWriteStatusFailureWarnOnce(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "no-such-dir", "st.json")
+	statusWriteWarned = false // 重置全局标记，保证本测试可独立复跑
+	out := captureStdout(t, func() {
+		writeStatus(bad, syncStatus{LastSync: time.Now().Format(time.RFC3339)})
+		writeStatus(bad, syncStatus{LastSync: time.Now().Format(time.RFC3339)})
+	})
+	if n := strings.Count(out, "状态文件写入失败"); n != 1 {
+		t.Errorf("失败告警次数=%d，期望 1（仅首次告警）", n)
+	}
+	statusWriteWarned = false // 还原，避免影响其他用例
 }
 
 func TestWriteStatusHistory(t *testing.T) {

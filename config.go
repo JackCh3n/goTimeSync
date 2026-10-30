@@ -423,6 +423,9 @@ type syncRecord struct {
 // maxHistory 状态文件保留的历史同步记录条数。
 const maxHistory = 10
 
+// statusWriteWarned 状态文件写入失败只告警一次，避免 run 循环每轮刷屏。
+var statusWriteWarned bool
+
 // writeStatus 原子写入同步状态文件（先写临时文件再 rename），并保留最近 maxHistory 条历史。
 func writeStatus(path string, st syncStatus) {
 	if path == "" {
@@ -452,10 +455,20 @@ func writeStatus(path string, st syncStatus) {
 		return
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0644); err != nil {
-		return
+	// 注意用独立变量承接：若写成 if err := WriteFile(...); err==nil { err = Rename(...) }，
+	// 作用域内的 err 不会影响外层判断，写失败将被静默吞掉
+	werr := os.WriteFile(tmp, b, 0644)
+	if werr == nil {
+		werr = os.Rename(tmp, path)
 	}
-	_ = os.Rename(tmp, path)
+	if werr != nil {
+		_ = os.Remove(tmp) // 清理残留的半成品临时文件
+		// 写失败（目录不存在/权限等）至少告警一次：状态文件常被监控读取，静默丢失难排查
+		if !statusWriteWarned {
+			statusWriteWarned = true
+			logf("状态文件写入失败: %s: %v（同一问题不再重复提示）", path, werr)
+		}
+	}
 }
 
 // writeStatusSafe 是 doSync 内部使用的便捷封装：优先使用配置解析后的状态文件路径，回退到默认路径。

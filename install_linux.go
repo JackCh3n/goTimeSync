@@ -50,7 +50,8 @@ func installStartup() error {
 		}
 		quoted = append(quoted, a)
 	}
-	execLine := fmt.Sprintf("%s run %s", exe, strings.Join(quoted, " "))
+	// exe 路径加引号：含空格的路径在 systemd ExecStart 中必须引起来（与 Windows 版一致）
+	execLine := fmt.Sprintf("\"%s\" run %s", exe, strings.Join(quoted, " "))
 
 	if err := os.MkdirAll(systemdUnitDir, 0755); err != nil {
 		return fmt.Errorf("创建 systemd 用户目录失败: %w", err)
