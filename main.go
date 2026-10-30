@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -175,13 +176,22 @@ func main() {
 				stopNTP = stop
 			}
 		}
+		// 先显式绑定端口再打“已启动”日志：避免绑定失败时日志先声称已启动（时序竞态）
+		ln, err := net.Listen("tcp", *serverAddr)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "HTTP 时间服务器启动失败(端口可能被占用): %v\n", err)
+			stopNTP()
+			closeLog()
+			os.Exit(1)
+		}
 		srv := newTimeHTTPServer(ec, *serverAddr, *serverNTP)
+		logf("HTTP 时间服务器已启动: http://%s/time", *serverAddr)
 		srvErr := make(chan error, 1)
-		go func() { srvErr <- srv.ListenAndServe() }()
+		go func() { srvErr <- srv.Serve(ln) }()
 		select {
 		case err := <-srvErr:
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
-				fmt.Fprintf(os.Stderr, "HTTP 时间服务器启动失败: %v\n", err)
+				fmt.Fprintf(os.Stderr, "HTTP 时间服务器异常退出: %v\n", err)
 				stopNTP()
 				closeLog()
 				os.Exit(1)

@@ -165,7 +165,7 @@ func newTimeHTTPServer(ec effectiveConfig, addr string, selfSync bool) *http.Ser
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	logf("HTTP 时间服务器已启动: http://%s/time", addr)
+	// “已启动”日志由调用方在端口绑定成功后打印，避免绑定失败时日志先撒谎
 	return srv
 }
 

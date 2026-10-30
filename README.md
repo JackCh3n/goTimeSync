@@ -49,15 +49,21 @@ goTimeSync version                  查看版本
 
 | 参数 | 说明 | 默认 |
 |------|------|------|
+| `-config` | 配置文件路径（run 模式每轮重读，改文件即生效） | 可执行文件同目录/goTimeSync.json |
 | `-source` | 单源模式时间源：`ntp` \| `http`（未指定 `-chain` 时生效） | `ntp` |
-| `-chain` | 主备链：按顺序尝试，逗号分隔，每项 `ntp:地址` 或 `http:地址` | 空（用 `-source`） |
+| `-chain` | 主备链：按顺序尝试，逗号分隔，每项 `ntp:地址` 或 `http://地址` | 空（用 `-source`） |
 | `-ntp-server` | NTP 服务器地址（source=ntp 时生效） | `pool.ntp.org:123` |
 | `-http-url` | HTTP 时间服务器地址（source=http 时生效） | `http://127.0.0.1:8080/time` |
 | `-http-method` | HTTP 时间源请求方法：`get` \| `post`（内网服务若只暴露 POST 接口时用 post） | `get` |
-| `-interval` | 同步间隔（秒），run 模式生效 | `3600` |
+| `-interval` | 同步间隔（秒），run 模式生效；失败时自动退避重试 | `3600` |
 | `-timeout` | 单次请求超时（秒） | `5` |
 | `-check` | 仅检查时间偏差，不修改系统时间 | `false` |
 | `-quiet` | 安静模式，仅输出错误 | `false` |
+| `-log` | 日志根目录，按 该目录/年月/日.log 逐日落盘 | 空（不落盘） |
+| `-status-file` | 同步状态文件路径（含最近 10 次历史） | 同目录/goTimeSync.status.json |
+| `-strategy` | 多源策略：`fallback`（顺序试错）\| `best`（并发择优取最小延时） | `fallback` |
+| `-min-offset` | 偏移阈值(ms)：绝对偏移小于该值跳过设置（`0`=不限制） | `0` |
+| `-max-offset` | 大跳保护(ms)：绝对偏移超过该值判为异常源拒绝并尝试下一个（`0`=不限制） | `0` |
 | `-samples` | 单源连续采样次数，N>1 时取中位偏移，抵御单次网络抖动 | `1` |
 | `-sample-tolerance-ms` | 多次采样的偏移波动容差，超限判为源不稳定并尝试下一个 | `100` |
 | `-hook-url` | 同步事件 Webhook 地址，事件后 POST JSON（`event/source/offset_ms/delay_ms/error/time`，仅 http/https） | 空 |
