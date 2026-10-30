@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -64,6 +65,12 @@ func queryNTP(server string, timeout time.Duration) (corrected time.Time, offset
 	// 若照常计算会得到约 -126 年的荒谬偏移（NTP 纪元 1900 vs Unix 纪元 1970）。
 	if isZeroNTPStamp(resp[32:40]) || isZeroNTPStamp(resp[40:48]) {
 		return time.Time{}, 0, 0, fmt.Errorf("响应时间戳为零（服务器未同步或应答异常）")
+	}
+
+	// 校验 Originate Timestamp：应答的 resp[24:32] 必须回显本次请求的 Transmit（req[40:48]），
+	// 丢弃陈旧/伪造的离路应答（防重放）。
+	if !bytes.Equal(resp[24:32], req[40:48]) {
+		return time.Time{}, 0, 0, fmt.Errorf("响应 Originate 时间戳与请求不匹配（疑似陈旧或伪造应答）")
 	}
 
 	// 响应包中：接收时间戳 t1 位于 [32:40]，发送时间戳 t2 位于 [40:48]

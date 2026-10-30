@@ -96,6 +96,10 @@ func serviceInstall() error {
 	}
 	// os.Args: [exe service install <run 参数...>]
 	runArgs := append([]string{"run"}, os.Args[3:]...)
+	// 安装前校验启动参数：避免把拼写错误的 chain/strategy 等固化进服务
+	if err := validateConfig(resolveConfig()); err != nil {
+		return fmt.Errorf("服务启动参数校验失败: %w", err)
+	}
 
 	m, err := mgr.Connect()
 	if err != nil {

@@ -73,6 +73,38 @@ func TestBuildChainTargets(t *testing.T) {
 	}
 }
 
+// TestValidateConfig 校验启动预检：非法 strategy/http-method/hook-events/阈值关系 均应拦截。
+func TestValidateConfig(t *testing.T) {
+	cases := []struct {
+		name    string
+		ec      effectiveConfig
+		wantErr bool
+	}{
+		{"默认合法", effectiveConfig{Source: "ntp", Strategy: "fallback", HookEvents: "synced,failed,rejected"}, false},
+		{"合法 best+post+空事件", effectiveConfig{Source: "http", HTTPURL: "http://x/time", Strategy: "best", HTTPMethod: "post", HookEvents: ""}, false},
+		{"合法链", effectiveConfig{Chain: "ntp://a:123,https://b/time", Strategy: "fallback"}, false},
+		{"非法策略", effectiveConfig{Source: "ntp", Strategy: "fastest"}, true},
+		{"非法HTTP方法", effectiveConfig{Source: "http", HTTPURL: "http://x", Strategy: "fallback", HTTPMethod: "pst"}, true},
+		{"非法钩子事件", effectiveConfig{Source: "ntp", Strategy: "fallback", HookEvents: "synced,boom"}, true},
+		{"阈值关系矛盾", effectiveConfig{Source: "ntp", Strategy: "fallback", MinOffset: 5000, MaxOffset: 1000}, true},
+		{"阈值关系正常", effectiveConfig{Source: "ntp", Strategy: "fallback", MinOffset: 500, MaxOffset: 5000}, false},
+		{"未知时间源", effectiveConfig{Source: "gps", Strategy: "fallback"}, true},
+		{"链格式错误", effectiveConfig{Chain: "foo:bar", Strategy: "fallback"}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := validateConfig(c.ec)
+			if c.wantErr && err == nil {
+				t.Errorf("期望校验失败，实际通过")
+			}
+			if !c.wantErr && err != nil {
+				t.Errorf("期望通过，实际错误: %v", err)
+			}
+		})
+	}
+}
+
+// TestOffsetDecision 根据绝对偏移返回处置决定。
 func TestOffsetDecision(t *testing.T) {
 	cases := []struct {
 		abs   time.Duration

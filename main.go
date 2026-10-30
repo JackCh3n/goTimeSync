@@ -203,6 +203,11 @@ func main() {
 			os.Exit(1)
 		}
 	case "install":
+		// 安装前先校验参数：避免把拼写错误的 chain/strategy 等固化进开机任务
+		if err := validateConfig(resolveConfig()); err != nil {
+			fmt.Fprintf(os.Stderr, "配置错误: %v\n", err)
+			os.Exit(1)
+		}
 		if err := installStartup(); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			os.Exit(1)
@@ -478,20 +483,44 @@ func querySource(s timeSource, timeout time.Duration, httpMethod, httpLayout str
 	}
 }
 
-// validateConfig 在启动时对配置做一次预校验，尽早暴露 chain/source 书写错误。
+// validateConfig 在启动时对配置做一次预校验，尽早暴露书写错误（chain/source/策略/方法/事件/阈值关系）。
 func validateConfig(ec effectiveConfig) error {
 	if ec.Chain != "" {
 		if _, err := buildChain(ec); err != nil {
 			return err
 		}
-		return nil
+	} else {
+		switch ec.Source {
+		case "ntp", "http":
+		default:
+			return fmt.Errorf("未知时间源: %s（支持 ntp | http）", ec.Source)
+		}
 	}
-	switch ec.Source {
-	case "ntp", "http":
-		return nil
+	switch ec.Strategy {
+	case "fallback", "best":
 	default:
-		return fmt.Errorf("未知时间源: %s（支持 ntp | http）", ec.Source)
+		return fmt.Errorf("未知策略: %q（支持 fallback | best）", ec.Strategy)
 	}
+	switch strings.ToLower(ec.HTTPMethod) {
+	case "", "get", "post":
+	default:
+		return fmt.Errorf("未知 HTTP 方法: %q（支持 get | post）", ec.HTTPMethod)
+	}
+	for _, ev := range strings.Split(ec.HookEvents, ",") {
+		ev = strings.TrimSpace(ev)
+		if ev == "" {
+			continue
+		}
+		switch ev {
+		case "synced", "failed", "rejected", "skipped":
+		default:
+			return fmt.Errorf("未知钩子事件: %q（支持 synced,failed,rejected,skipped）", ev)
+		}
+	}
+	if ec.MinOffset > 0 && ec.MaxOffset > 0 && ec.MinOffset > ec.MaxOffset {
+		return fmt.Errorf("-min-offset(%dms) 不能大于 -max-offset(%dms)（否则阈值跳过永不生效）", ec.MinOffset, ec.MaxOffset)
+	}
+	return nil
 }
 
 // errOffsetRejected 标记“源偏移超过大跳保护阈值被拒绝”。doSync 捕获后应跳过该源继续尝试下一个。
@@ -567,7 +596,7 @@ func printUsage() {
   -samples int         单源连续采样次数（默认 1；N>1 取中位偏移，抵御单次网络抖动）
   -sample-tolerance-ms int
                        多次采样的偏移波动容差(ms)（默认 100；波动超限判为源不稳定）
-  -hook-url string    同步事件 Webhook 地址，事件后 POST JSON（event/source/offset_ms/delay_ms/error/time；仅 http/https）
+  -hook-url string     同步事件 Webhook 地址，事件后 POST JSON（event/source/offset_ms/delay_ms/error/time；仅 http/https）
   -hook-events string  钩子触发事件，逗号分隔: synced,failed,rejected,skipped（默认 synced,failed,rejected）
   -http-time-layout string
                        HTTP 源自定义时间布局（Go time layout，如 "2006-01-02 15:04:05"），优先于内置格式解析
@@ -588,13 +617,13 @@ server 模式参数:
   goTimeSync run -source http -http-url http://192.168.1.10:8080/time -interval 60
 
   # 主备：主用 NTP，备用 HTTP
-  goTimeSync run -chain "ntp:pool.ntp.org:123,http:http://127.0.0.1:8080/time" -interval 60
+  goTimeSync run -chain "ntp:pool.ntp.org:123,http://127.0.0.1:8080/time" -interval 60
 
   # 多上游择优（best）：并发请求全部，取最小延时
-  goTimeSync run -strategy best -chain "ntp:time1.aliyun.com:123,ntp:time2.aliyun.com:123,http:http://10.0.0.1/time" -interval 60
+  goTimeSync run -strategy best -chain "ntp:time1.aliyun.com:123,ntp:time2.aliyun.com:123,http://10.0.0.1/time" -interval 60
 
-  # 大跳保护：偏移超过 1 小时视为异常源拒绝
-  goTimeSync run -chain "ntp:pool.ntp.org:123" -max-offset 3600000
+  # 大跳保护：偏移超过 1 小时视为异常源拒绝；配合多次采样防抖
+  goTimeSync run -chain "ntp:pool.ntp.org:123" -max-offset 3600000 -samples 3
 
   # 配置文件驱动（改 goTimeSync.json 即生效，无需重启/重装开机任务）
   goTimeSync run -config goTimeSync.json
@@ -605,7 +634,9 @@ server 模式参数:
   # B 机：用 NTP 同步 A（假设 A 的 IP 为 192.168.1.10）
   goTimeSync run -source ntp -ntp-server 192.168.1.10:123 -interval 60
 
-  goTimeSync once -chain "ntp:pool.ntp.org:123,http:http://127.0.0.1:8080/time" -check
-  goTimeSync install -chain "ntp:pool.ntp.org:123,http:http://127.0.0.1:8080/time" -interval 60   （请以管理员身份运行）
+  goTimeSync once -chain "ntp:pool.ntp.org:123,http://127.0.0.1:8080/time" -check
+
+  # 注册开机启动（请以管理员身份运行）
+  goTimeSync install -chain "ntp:pool.ntp.org:123,http://127.0.0.1:8080/time" -interval 60
 `)
 }

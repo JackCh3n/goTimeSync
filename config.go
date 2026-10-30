@@ -306,6 +306,9 @@ func resolveConfig() effectiveConfig {
 			} else {
 				logf("配置文件 %s 解析失败，使用命令行/默认配置", path)
 			}
+		} else if !os.IsNotExist(err) {
+			// 配置文件存在但读取失败（权限/占用等）：显式告警，避免静默忽略
+			logf("配置文件 %s 读取失败: %v（使用命令行/默认配置）", path, err)
 		}
 	}
 	// 命令行显式覆盖（优先级最高）
@@ -378,13 +381,18 @@ func resolveConfig() effectiveConfig {
 	if ec.Samples < 1 {
 		ec.Samples = 1
 	}
+	if ec.Samples > 10 {
+		// 防误填超大值：采样为串行请求，10 次已是实用上限
+		ec.Samples = 10
+	}
 	if ec.SampleToleranceMs < 0 {
 		ec.SampleToleranceMs = 0
 	}
 	if ec.Strategy == "" {
 		ec.Strategy = "fallback"
 	}
-	if ec.HookEvents == "" {
+	// 显式 -hook-events ""（禁用全部事件）不应被重置为默认列表
+	if ec.HookEvents == "" && !cliSetFlags["hook-events"] {
 		ec.HookEvents = "synced,failed,rejected"
 	}
 	return ec
