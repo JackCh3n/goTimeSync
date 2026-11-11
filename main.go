@@ -68,6 +68,7 @@ func buildChain(ec effectiveConfig) ([]timeSource, error) {
 				return nil, fmt.Errorf("无法解析源: %q（格式应为 ntp:地址、http://地址 或 https://地址）", part)
 			}
 			kind, rest := part[:i], part[i+1:]
+			kind = strings.ToLower(kind) // 容错大写前缀：HTTP://x、NTP://x 也能识别
 			switch kind {
 			case "ntp":
 				// ntp:pool.ntp.org:123 与 ntp://pool.ntp.org:123 等价

@@ -46,6 +46,8 @@ func TestBuildChainTargets(t *testing.T) {
 		wantKinds  []string
 		wantTarget []string
 	}{
+		{"大写 HTTP URL 容错", "HTTP://b:8099/time", []string{"http"}, []string{"http://b:8099/time"}},
+		{"大写 ntp:// 容错", "NTP://a:123", []string{"ntp"}, []string{"a:123"}},
 		{"裸 HTTP URL", "http://b:8099/time", []string{"http"}, []string{"http://b:8099/time"}},
 		{"裸 HTTPS URL", "https://b/time", []string{"http"}, []string{"https://b/time"}},
 		{"ntp:// 写法", "ntp://a:123", []string{"ntp"}, []string{"a:123"}},

@@ -172,7 +172,7 @@
 
 <header class="hero">
   <div class="wrap">
-    <span class="badge">⚡ 零依赖 · 单文件 exe · Windows 专用</span>
+    <span class="badge">⚡ 零依赖 · 单文件 exe · 跨平台 Windows / Linux / macOS</span>
     <h1 class="title">goTimeSync</h1>
     <p class="subtitle">
       一个用 Go 写的轻量级<b>跨平台</b>（Windows / Linux / macOS）时间同步工具：兼容标准 <b>NTP 协议</b>，
@@ -203,19 +203,20 @@
     <div class="dl-card">
       <div class="dl-icon">🕰️</div>
       <div class="dl-info">
-        <h3>goTimeSync.exe <span class="ver">v1.17</span></h3>
-        <div class="dl-meta">Windows · amd64 · 约 8.06 MB · 零外部依赖</div>
+        <h3>goTimeSync.exe</h3>
+        <div class="dl-meta">Windows · amd64 · 单文件 · 零外部依赖</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;">
           <a class="btn btn-down" href="goTimeSync.exe" download>⬇ 下载 exe</a>
           <a class="btn btn-ghost" href="config.bat" download>⬇ 下载 config.bat</a>
+          <a class="btn btn-ghost" href="https://github.com/JackCh3n/goTimeSync/releases" target="_blank" rel="noopener">⬇ GitHub Releases</a>
         </div>
         <div class="hash-box" style="margin-top:16px;">
           <div class="row"><span class="lab">校验</span><code>哈希随构建变化，下载后可执行 <b>certutil -hashfile goTimeSync.exe SHA256</b> 自行计算核对</code></div>
         </div>
         <details style="margin-top:16px;">
           <summary style="cursor:pointer;color:var(--brand);font-weight:600;">查看 config.bat 内容（中文配置向导）</summary>
-          <div class="code" style="margin-top:10px;font-size:12px;max-height:340px;overflow:auto;">@chcp 65001 &gt;nul
-@echo off
+          <div class="code" style="margin-top:10px;font-size:12px;max-height:340px;overflow:auto;">@echo off
+chcp 936 &gt;nul 2&gt;nul
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
@@ -466,7 +467,7 @@ goTimeSync.exe <span class="k">run</span> -source ntp -interval 600
 goTimeSync.exe <span class="k">run</span> -source http -http-url http://127.0.0.1:8080/time -interval 60
 
 <span class="c"># 主用 NTP，备用 HTTP</span>
-goTimeSync.exe <span class="k">run</span> -chain <span class="s">"ntp:pool.ntp.org:123,http:http://127.0.0.1:8080/time"</span> -interval 60
+goTimeSync.exe <span class="k">run</span> -chain <span class="s">"ntp:pool.ntp.org:123,http://127.0.0.1:8080/time"</span> -interval 60
 
 <span class="c"># 只检查偏差不改时间</span>
 goTimeSync.exe <span class="k">once</span> -source ntp -check
@@ -484,7 +485,7 @@ goTimeSync.exe <span class="k">server</span> -server-addr :8080 -server-ntp-port
 <span class="c"># }</span>
 
 <span class="c"># 注册 / 查看 / 移除 开机启动</span>
-goTimeSync.exe <span class="k">install</span> -chain <span class="s">"ntp:pool.ntp.org:123,http:http://127.0.0.1:8080/time"</span> -interval 60
+goTimeSync.exe <span class="k">install</span> -chain <span class="s">"ntp:pool.ntp.org:123,http://127.0.0.1:8080/time"</span> -interval 60
 goTimeSync.exe <span class="k">status</span>
 goTimeSync.exe <span class="k">uninstall</span>
         </div>
@@ -501,6 +502,8 @@ goTimeSync.exe <span class="k">uninstall</span>
         <tr><td><code>-http-url</code></td><td>HTTP 时间地址（默认内网）</td><td>http://127.0.0.1:8080/time</td></tr>
         <tr><td><code>-interval</code></td><td>同步间隔（秒），run 模式生效</td><td>3600</td></tr>
         <tr><td><code>-timeout</code></td><td>单次请求超时（秒）</td><td>5</td></tr>
+        <tr><td><code>-strategy</code></td><td>多源策略：fallback（顺序试错）| best（并发择优）</td><td>fallback</td></tr>
+        <tr><td><code>-max-offset</code></td><td>大跳保护(ms)：偏移超限判为异常源拒绝并尝试下一个</td><td>0（不限制）</td></tr>
         <tr><td><code>-check</code></td><td>仅检查偏差，不修改系统时间</td><td>false</td></tr>
         <tr><td><code>-server-ntp-port</code></td><td>server 模式 NTP 监听端口</td><td>123</td></tr>
       </tbody>
@@ -539,7 +542,7 @@ goTimeSync.exe <span class="k">uninstall</span>
     <span>本软件页面由</span>
     <span class="nm">Hy3</span>
     <span>亲手打造 ·</span>
-    <b>goTimeSync v1.17</b>
+    <b>goTimeSync</b>
   </div>
   <p class="disclaimer">
     本工具仅用于内网时间校准与运维辅助。设置系统时间与注册开机任务需管理员权限；NTP 服务端默认占用 UDP 123 特权端口，若被系统 w32time 占用请改用其它端口或先停止该服务。下载文件后可用 certutil 自行计算 SHA256 哈希核对完整性。
