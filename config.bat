@@ -46,9 +46,16 @@ set /p SRCMODE=请输入数字 [1-4]：
 set "ARGS="
 
 if "!SRCMODE!"=="1" (
-    set /p NTP=请输入 NTP 服务器[默认 pool.ntp.org:123]：
+    set /p NTP=请输入 NTP 服务器 [默认 pool.ntp.org:123]：
     if "!NTP!"=="" set "NTP=pool.ntp.org:123"
     echo(!NTP!| findstr /c:":" >nul || set "NTP=!NTP!:123"
+    :: 基本格式验证：检查是否包含冒号，且端口号为数字
+    for /f "tokens=1,2 delims=:" %%a in ("!NTP!") do set NTP_HOST=%%a & set NTP_PORT=%%b
+    if "!NTP_PORT!"=="" set NTP_PORT=123
+    echo(!NTP_PORT!| findstr /r "^[0-9][0-9]*$" >nul || (echo 端口号无效，已设为 123 & set NTP_PORT=123)
+    if !NTP_PORT! LSS 1 set NTP_PORT=1
+    if !NTP_PORT! GTR 65535 set NTP_PORT=65535
+    set "NTP=!NTP_HOST!:!NTP_PORT!"
     set "ARGS=-source ntp -ntp-server !NTP!"
 ) else if "!SRCMODE!"=="2" (
     set /p URL=请输入 HTTP 时间地址[默认 http://127.0.0.1:8080/time]：
@@ -56,10 +63,18 @@ if "!SRCMODE!"=="1" (
     echo(!URL!| findstr /b /i "http:// https://" >nul || set "URL=http://!URL!"
     set "ARGS=-source http -http-url !URL!"
 ) else if "!SRCMODE!"=="3" (
-    set /p NTP=请输入主用 NTP 服务器[默认 pool.ntp.org:123]：
+    set /p NTP=请输入主用 NTP 服务器 [默认 pool.ntp.org:123]：
     if "!NTP!"=="" set "NTP=pool.ntp.org:123"
     echo(!NTP!| findstr /c:":" >nul || set "NTP=!NTP!:123"
-    set /p URL=请输入备用 HTTP 地址[默认 http://127.0.0.1:8080/time]：
+    :: 基本格式验证
+    for /f "tokens=1,2 delims=:" %%a in ("!NTP!") do set NTP_HOST=%%a & set NTP_PORT=%%b
+    if "!NTP_PORT!"=="" set NTP_PORT=123
+    echo(!NTP_PORT!| findstr /r "^[0-9][0-9]*$" >nul || (echo 端口号无效，已设为 123 & set NTP_PORT=123)
+    if !NTP_PORT! LSS 1 set NTP_PORT=1
+    if !NTP_PORT! GTR 65535 set NTP_PORT=65535
+    set "NTP=!NTP_HOST!:!NTP_PORT!"
+    
+    set /p URL=请输入备用 HTTP 地址 [默认 http://127.0.0.1:8080/time]：
     if "!URL!"=="" set "URL=http://127.0.0.1:8080/time"
     echo(!URL!| findstr /b /i "http:// https://" >nul || set "URL=http://!URL!"
     set "ARGS=-chain ntp:!NTP!,http:!URL!"
@@ -67,12 +82,33 @@ if "!SRCMODE!"=="1" (
     set /p N1=主用 NTP[默认 time1.aliyun.com:123]：
     if "!N1!"=="" set "N1=time1.aliyun.com:123"
     echo(!N1!| findstr /c:":" >nul || set "N1=!N1!:123"
+    for /f "tokens=1,2 delims=:" %%a in ("!N1!") do set N1_HOST=%%a & set N1_PORT=%%b
+    if "!N1_PORT!"=="" set N1_PORT=123
+    echo(!N1_PORT!| findstr /r "^[0-9][0-9]*$" >nul || set N1_PORT=123
+    if !N1_PORT! LSS 1 set N1_PORT=1
+    if !N1_PORT! GTR 65535 set N1_PORT=65535
+    set "N1=!N1_HOST!:!N1_PORT!"
+    
     set /p N2=备用 NTP 1[默认 time2.aliyun.com:123]：
     if "!N2!"=="" set "N2=time2.aliyun.com:123"
     echo(!N2!| findstr /c:":" >nul || set "N2=!N2!:123"
+    for /f "tokens=1,2 delims=:" %%a in ("!N2!") do set N2_HOST=%%a & set N2_PORT=%%b
+    if "!N2_PORT!"=="" set N2_PORT=123
+    echo(!N2_PORT!| findstr /r "^[0-9][0-9]*$" >nul || set N2_PORT=123
+    if !N2_PORT! LSS 1 set N2_PORT=1
+    if !N2_PORT! GTR 65535 set N2_PORT=65535
+    set "N2=!N2_HOST!:!N2_PORT!"
+    
     set /p N3=备用 NTP 2[默认 time.windows.com:123]：
     if "!N3!"=="" set "N3=time.windows.com:123"
     echo(!N3!| findstr /c:":" >nul || set "N3=!N3!:123"
+    for /f "tokens=1,2 delims=:" %%a in ("!N3!") do set N3_HOST=%%a & set N3_PORT=%%b
+    if "!N3_PORT!"=="" set N3_PORT=123
+    echo(!N3_PORT!| findstr /r "^[0-9][0-9]*$" >nul || set N3_PORT=123
+    if !N3_PORT! LSS 1 set N3_PORT=1
+    if !N3_PORT! GTR 65535 set N3_PORT=65535
+    set "N3=!N3_HOST!:!N3_PORT!"
+    
     set "ARGS=-chain ntp:!N1!,ntp:!N2!,ntp:!N3!"
 ) else (
     echo 无效选择，使用默认单一 NTP。
@@ -80,9 +116,13 @@ if "!SRCMODE!"=="1" (
 )
 
 echo.
-set /p INTERVAL=请输入同步间隔秒数[默认 3600]：
+set /p INTERVAL=请输入同步间隔秒数 [默认 3600]：
 if "!INTERVAL!"=="" set "INTERVAL=3600"
 echo(!INTERVAL!| findstr /r "^[0-9][0-9]*$" >nul || (echo 间隔须为纯数字，已回退默认 3600 & set "INTERVAL=3600")
+:: 验证间隔范围（1-86400 秒，即 1 分钟到 24 小时）
+for /f "tokens=1" %%i in ("!INTERVAL!") do set INTERVAL=%%i
+if !INTERVAL! LSS 1 ( echo 间隔不能小于 1 秒，已设为 60 秒 & set "INTERVAL=60" )
+if !INTERVAL! GTR 86400 ( echo 间隔不能大于 24 小时，已设为 3600 秒 & set "INTERVAL=3600" )
 set "ARGS=!ARGS! -interval !INTERVAL!"
 
 echo.

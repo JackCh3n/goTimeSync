@@ -18,6 +18,30 @@
     --accent: #e8893a;
     --code: #0f1422;
   }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1422;
+      --bg-soft: #1a2233;
+      --card: #1a2233;
+      --line: #2a3447;
+      --line-strong: #3a4457;
+      --text: #cdd6e4;
+      --muted: #6b7a92;
+      --brand: #5a8bff;
+      --brand2: #4fd6a8;
+      --accent: #f8a95a;
+      --code: #0f1422;
+    }
+    .dl-card {
+      background: linear-gradient(135deg, var(--card), var(--bg-soft));
+    }
+    table th {
+      background: var(--bg-soft);
+    }
+    td code {
+      background: var(--bg-soft);
+    }
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
   body {
@@ -204,11 +228,11 @@
       <div class="dl-icon">🕰️</div>
       <div class="dl-info">
         <h3>goTimeSync.exe</h3>
-        <div class="dl-meta">Windows · amd64 · 单文件 · 零外部依赖</div>
+        <div class="dl-meta">Windows · amd64/arm64 · 单文件 · 零外部依赖</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;">
-          <a class="btn btn-down" href="goTimeSync.exe" download>⬇ 下载 exe</a>
+          <a class="btn btn-down" href="goTimeSync.exe" download>⬇ 下载 Windows exe</a>
           <a class="btn btn-ghost" href="config.bat" download>⬇ 下载 config.bat</a>
-          <a class="btn btn-ghost" href="https://github.com/JackCh3n/goTimeSync/releases" target="_blank" rel="noopener">⬇ GitHub Releases</a>
+          <a class="btn btn-ghost" href="https://github.com/JackCh3n/goTimeSync/releases" target="_blank" rel="noopener">⬇ GitHub Releases（Linux/macOS）</a>
         </div>
         <div class="hash-box" style="margin-top:16px;">
           <div class="row"><span class="lab">校验</span><code>哈希随构建变化，下载后可执行 <b>certutil -hashfile goTimeSync.exe SHA256</b> 自行计算核对</code></div>
