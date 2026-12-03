@@ -138,42 +138,66 @@ func ntpToTime(sec, frac uint32) time.Time {
 //
 // 安全加固：仅应答 mode=3 且长度恰好 48 字节的合法客户端请求，其余一律丢弃。
 // 响应与请求等长（48 字节对 48 字节），不放大流量，从机制上避免 NTP 反射/放大攻击。
-func startNTPServer(addr string) (func(), error) {
+func startNTPServer(addr string, bufferSize int) (func(), error) {
 	pc, err := net.ListenPacket("udp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("启动 NTP 服务器失败(需管理员且端口未被占用): %w", err)
 	}
-	logf("NTP 服务器已启动: %s (UDP)", addr)
-	go func() {
-		buf := make([]byte, 1024)
-		for {
-			n, src, err := pc.ReadFrom(buf)
-			if err != nil {
-				if !errors.Is(err, net.ErrClosed) {
-					logf("NTP 读取错误: %v", err)
-				}
-				_ = pc.Close()
-				return
-			}
-			// 来源校验：NTP 请求固定 48 字节，且应为客户端模式(mode=3)；否则丢弃。
-			// 不做源端口 123 的强制校验，以兼容本工具自身（使用随机临时源端口）及其它标准客户端。
-			if n != 48 || buf[0]&0x07 != 3 {
-				continue
-			}
-			recv := time.Now()
-			resp := buildNTPResponse(buf[:n], recv, time.Now())
-			if _, err := pc.WriteTo(resp, src); err != nil {
-				logf("NTP 写回错误: %v", err)
+	if bufferSize > 0 {
+		if udpConn, ok := pc.(*net.UDPConn); ok {
+			if err := tuneUDPConn(udpConn, bufferSize); err != nil {
+				logf("NTP socket 缓冲区调优失败(继续使用系统默认值): %v", err)
 			}
 		}
+	}
+	logf("NTP 服务器已启动: %s (UDP)", addr)
+	// Windows 上多个 goroutine 争用同一 UDP socket 会降低吞吐，因此保留单读循环；
+	// serveNTPPacketConn 内部复用请求与响应缓冲区，避免每个报文分配。
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		serveNTPPacketConn(pc)
 	}()
-	return func() { _ = pc.Close() }, nil
+	return func() {
+		_ = pc.Close()
+		<-done
+	}, nil
+}
+
+func serveNTPPacketConn(pc net.PacketConn) {
+	buf := make([]byte, 1024)
+	resp := make([]byte, 48)
+	for {
+		n, src, err := pc.ReadFrom(buf)
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				logf("NTP 读取错误: %v", err)
+			}
+			return
+		}
+		// 来源校验：NTP 请求固定 48 字节，且应为客户端模式(mode=3)；否则丢弃。
+		// 不做源端口 123 的强制校验，以兼容本工具自身（使用随机临时源端口）及其它标准客户端。
+		if n != 48 || buf[0]&0x07 != 3 {
+			continue
+		}
+		recv := time.Now()
+		buildNTPResponseInto(resp, buf[:n], recv, time.Now())
+		if _, err := pc.WriteTo(resp, src); err != nil {
+			logf("NTP 写回错误: %v", err)
+		}
+	}
 }
 
 // buildNTPResponse 依据客户端请求(req)构造标准 NTP 服务器响应(mode=4)。
 // recv 为服务端收到请求的时刻，xmit 为构造响应的时刻（均取自本机系统时间）。
 func buildNTPResponse(req []byte, recv, xmit time.Time) []byte {
-	resp := make([]byte, 48)
+	return buildNTPResponseInto(make([]byte, 48), req, recv, xmit)
+}
+
+// buildNTPResponseInto 将响应写入调用方提供的 48 字节缓冲区，避免服务端热路径
+// 为每个 UDP 请求分配新切片。req 与 resp 不能重叠。
+func buildNTPResponseInto(resp, req []byte, recv, xmit time.Time) []byte {
+	resp = resp[:48]
 	// LI=0(无警告) | VN=请求版本(默认3) | Mode=4(server)
 	vn := (req[0] >> 3) & 0x07
 	if vn == 0 {

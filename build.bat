@@ -3,9 +3,10 @@ chcp 936 >nul 2>nul
 cd /d "%~dp0"
 
 :: 版本号 = 1.00 + 0.01 * git 提交次数（每提交一次递增 0.01）
+set COUNT=0
 for /f %%c in ('git rev-list --count HEAD 2^>nul') do set COUNT=%%c
-if not defined COUNT set COUNT=0
-for /f %%v in ('powershell -NoProfile -Command "[math]::Round(1.0 + 0.01 * %COUNT%, 2)"') do set VER=%%v
+set /a VER_CENTS=100+COUNT
+set VER=%VER_CENTS:~0,-2%.%VER_CENTS:~-2%
 
 echo 构建 goTimeSync v%VER%  (基于 %COUNT% 次提交)
 go build -ldflags "-X main.Version=%VER%" -o goTimeSync.exe .

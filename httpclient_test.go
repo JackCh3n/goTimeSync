@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -100,5 +101,54 @@ func TestQueryHTTPTimeNoRedirect(t *testing.T) {
 	defer srv.Close()
 	if _, _, _, err := queryHTTPTime(srv.URL, 5*time.Second, nil, "", ""); err == nil {
 		t.Fatal("期望重定向（不跟随）返回错误")
+	}
+}
+
+func TestWriteTimeResponseFixedTime(t *testing.T) {
+	now := time.Date(2026, 12, 3, 1, 2, 3, 123456789, time.UTC)
+	rec := httptest.NewRecorder()
+	writeTimeResponse(rec, now)
+	want := "{\"time\":\"2026-12-03T01:02:03.123456789Z\",\"unix\":1796259723,\"unixMs\":1796259723123}\n"
+	if rec.Body.String() != want {
+		t.Fatalf("响应不匹配:\n got %q\nwant %q", rec.Body.String(), want)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+}
+
+func TestTimeHTTPServerRoutes(t *testing.T) {
+	srv := newTimeHTTPServer(effectiveConfig{}, ":0", false)
+
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/time", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/time 状态码 = %d", rec.Code)
+	}
+	var got httpTimeResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("/time JSON 无效: %v", err)
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, got.Time)
+	if err != nil {
+		t.Fatalf("/time time 字段无效: %v", err)
+	}
+	if got.Unix != parsed.Unix() || got.UnixMs != parsed.UnixMilli() {
+		t.Fatalf("时间字段不一致: %+v", got)
+	}
+	if delta := time.Since(parsed); delta < -2*time.Second || delta > 2*time.Second {
+		t.Fatalf("服务端时间偏差过大: %s", delta)
+	}
+
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
+		t.Fatalf("/health 响应异常: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("未知路径状态码 = %d", rec.Code)
 	}
 }

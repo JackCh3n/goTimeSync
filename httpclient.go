@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -133,6 +134,38 @@ func parseBodyTime(body []byte) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("无法解析时间响应: %q", raw)
 }
 
+// timeResponsePool 复用 /time 响应缓冲区，避免高并发下每次请求都分配
+// map、反射编码器及临时字节切片。
+var timeResponsePool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 0, 128)
+		return &buf
+	},
+}
+
+// 共享只读头部值，避免每次请求为 Content-Type 重新分配 []string。
+var timeJSONContentType = []string{"application/json"}
+var healthOK = []byte("ok")
+
+// writeTimeResponse 直接拼接固定 JSON 结构；字段与 encoding/json 版本保持一致，
+// 但避免 map 排序、反射和编码器分配。buf 在 Write 返回后即可安全回收。
+func writeTimeResponse(w http.ResponseWriter, now time.Time) {
+	bufPtr := timeResponsePool.Get().(*[]byte)
+	buf := (*bufPtr)[:0]
+	buf = append(buf, `{"time":"`...)
+	buf = now.AppendFormat(buf, time.RFC3339Nano)
+	buf = append(buf, `","unix":`...)
+	buf = strconv.AppendInt(buf, now.Unix(), 10)
+	buf = append(buf, `,"unixMs":`...)
+	buf = strconv.AppendInt(buf, now.UnixMilli(), 10)
+	buf = append(buf, '}', '\n')
+
+	w.Header()["Content-Type"] = timeJSONContentType
+	_, _ = w.Write(buf)
+	*bufPtr = buf[:0]
+	timeResponsePool.Put(bufPtr)
+}
+
 // newTimeHTTPServer 构造 HTTP 时间服务器（含路由与超时加固）；
 // selfSync 为真时另起协程按 ec.Interval 周期用 NTP(ec.NTPServer) 校准本机时钟。
 // 返回的 *http.Server 由调用方 ListenAndServe / Shutdown（优雅退出）。
@@ -143,17 +176,10 @@ func newTimeHTTPServer(ec effectiveConfig, addr string, selfSync bool) *http.Ser
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/time", func(w http.ResponseWriter, r *http.Request) {
-		now := time.Now().UTC()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"time":   now.Format(time.RFC3339Nano),
-			"unix":   now.Unix(),
-			"unixMs": now.UnixNano() / int64(time.Millisecond),
-		})
+		writeTimeResponse(w, time.Now().UTC())
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
+		_, _ = w.Write(healthOK)
 	})
 
 	srv := &http.Server{

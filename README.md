@@ -70,7 +70,7 @@ goTimeSync version                  查看版本
 | `-hook-events` | 钩子触发事件：`synced,failed,rejected,skipped` | `synced,failed,rejected` |
 | `-http-time-layout` | HTTP 源自定义时间布局（Go time layout，如 `"2006-01-02 15:04:05"`），优先于内置格式解析，无时区戳按本机时区解释 | 空 |
 
-server 模式参数：`-server-addr`（监听地址，默认 `:8080`）、`-server-ntp`（后台用 NTP 校准本机时钟，默认 `true`）、`-server-ntp-serve`（同时启动 NTP 服务器 UDP，默认 `true`）、`-server-ntp-port`（NTP 端口，默认 `123` 需管理员，被 w32time 占用时可改其它端口）。server 模式的自校准同样受 `-min-offset` / `-max-offset` 守卫。
+server 模式参数：`-server-addr`（监听地址，默认 `:8080`）、`-server-ntp`（后台用 NTP 校准本机时钟，默认 `true`）、`-server-ntp-serve`（同时启动 NTP 服务器 UDP，默认 `true`）、`-server-ntp-port`（NTP 端口，默认 `123` 需管理员，被 w32time 占用时可改其它端口）、`-server-tcp-buffer`（TCP socket 收发缓冲区字节数，默认 `0`=系统默认）、`-server-udp-buffer`（UDP socket 收发缓冲区字节数，默认 `0`=系统默认）。server 模式的自校准同样受 `-min-offset` / `-max-offset` 守卫。
 
 ### 示例
 
@@ -278,6 +278,38 @@ goTimeSync.exe service uninstall                                            # �
 - 设置系统时间使用 UTC，工具内部已自动转换时区，无需手动处理。
 - 跨平台支持：Windows（`kernel32.SetSystemTime`）/ Linux（`clock_settime`）/ macOS（`settimeofday`）；设置系统时间在各平台会加锁，避免 `run` 与 `server` 同时运行时的并发写竞态。
 - NTP 服务器仅应答 **mode=3 且长度恰为 48 字节**的合法客户端请求，响应与请求等长、不放大流量，从机制上避免反射放大攻击。
+
+## 性能与高并发建议
+
+- `/time` 热路径使用固定 JSON 拼接与 `sync.Pool` 复用响应缓冲区，避免每请求 `map`、反射编码器和临时切片分配；当前微基准为 **0 B/op、0 allocs/op**。
+- NTP 服务端复用请求/响应缓冲区，避免每个 UDP 报文分配响应切片。Windows 上多 goroutine 争用同一 UDP socket 实测会降低吞吐，因此保留单读循环。
+- 时间同步通常是低频轮询，不建议追求大量短连接。客户端应复用 HTTP keep-alive；内网批量探测可使用少量连接配合 HTTP/1.1 流水线，比单纯提高连接数更有效。
+- 本机参考压测（Windows，AMD Ryzen 7 7840HS；108 测试机为 2 核 Linux）：Go 服务 HTTP 峰值约 **18 万 QPS**，NTP 峰值约 **9 万 QPS**，均无请求失败。该结果与硬件、网卡、系统防火墙和压测端有关，不作为跨环境承诺。
+- 可复现微基准：
+
+```bash
+go test -run '^$' -bench 'Benchmark(TimeHandler|BuildNTPResponseInto)$' -benchmem
+```
+
+## Socket 与 Linux 系统调优
+
+server 模式可通过 `-server-tcp-buffer` / `-server-udp-buffer` 显式设置 socket 收发缓冲区；默认 `0` 表示保留系统默认值。设置失败时仅记录告警，不影响服务启动。
+
+Linux 高并发场景可执行：
+
+```bash
+sudo scripts/tune_linux.sh --apply
+# 需要持久化时：
+sudo scripts/tune_linux.sh --apply --persist
+```
+
+脚本会调整 `somaxconn`、TCP/UDP 接收与发送缓冲区以及 `netdev_max_backlog`。服务启动前建议按需提高文件句柄上限：
+
+```bash
+ulimit -n 65535
+```
+
+实测这些参数主要改善高并发稳定性，对峰值 QPS 的提升有限。
 
 ## Roadmap（计划中）
 

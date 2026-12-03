@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"testing"
@@ -99,5 +100,19 @@ func TestQueryNTPValidResponse(t *testing.T) {
 	}
 	if delay < 0 {
 		t.Errorf("延时应非负: %v", delay)
+	}
+}
+
+func TestBuildNTPResponseIntoMatchesAllocatingVersion(t *testing.T) {
+	req := make([]byte, 48)
+	req[0] = 0x1B
+	req[2] = 6
+	copy(req[40:48], []byte{0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0})
+	recv := time.Date(2026, 12, 3, 1, 2, 3, 123456789, time.UTC)
+	xmit := recv.Add(250 * time.Microsecond)
+	want := buildNTPResponse(req, recv, xmit)
+	got := buildNTPResponseInto(make([]byte, 48), req, recv, xmit)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("复用缓冲区响应不一致:\n got %x\nwant %x", got, want)
 	}
 }

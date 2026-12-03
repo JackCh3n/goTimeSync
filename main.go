@@ -21,30 +21,32 @@ import (
 var Version = "dev"
 
 var (
-	configFile     = flag.String("config", "", "配置文件路径（默认: 可执行文件同目录/goTimeSync.json）。run 模式每次循环重读")
-	source         = flag.String("source", "ntp", "单源模式时间源: ntp | http（未指定 -chain 时生效）")
-	chain          = flag.String("chain", "", "主备链：按顺序尝试，用逗号分隔。每项如 ntp:pool.ntp.org:123 或 http://127.0.0.1:8080/time")
-	ntpServer      = flag.String("ntp-server", "pool.ntp.org:123", "NTP 服务器地址 (source=ntp 时生效)")
-	httpURL        = flag.String("http-url", "http://127.0.0.1:8080/time", "HTTP 时间服务器地址 (source=http 时生效)")
-	httpMethod     = flag.String("http-method", "", "HTTP 时间源请求方法 (get|post，默认 get)")
-	interval       = flag.Int("interval", 3600, "同步间隔（秒），run 模式生效")
-	check          = flag.Bool("check", false, "仅检查时间偏差，不修改系统时间")
-	timeoutSec     = flag.Int("timeout", 5, "单次请求超时（秒）")
-	logFile        = flag.String("log", "", "日志根目录；日志按 该目录/年月/日.log 逐日写入（quiet 时不输出控制台）")
-	statusFile     = flag.String("status-file", "", "同步状态文件路径（默认: 同目录/goTimeSync.status.json）")
-	minOffset      = flag.Int64("min-offset", 0, "偏移阈值(ms)：绝对值小于该值则跳过设置（0=不限制）")
-	maxOffset      = flag.Int64("max-offset", 0, "大跳保护(ms)：绝对值大于该值视为异常源，拒绝设置并尝试下一个（0=不限制）")
-	strategy       = flag.String("strategy", "fallback", "多源策略: fallback(顺序试错) | best(并发择优，取最小延时)")
-	serverAddr     = flag.String("server-addr", ":8080", "HTTP 时间服务器监听地址 (server 模式)")
-	serverNTP      = flag.Bool("server-ntp", true, "server 模式下是否后台用 NTP 校准本机时钟")
-	serverNTPServe = flag.Bool("server-ntp-serve", true, "server 模式下是否同时启动 NTP 服务器(UDP)，使本机兼作 NTP 时间源")
-	serverNTPPort  = flag.String("server-ntp-port", "123", "NTP 服务器监听端口 (server 模式, 默认 123，需管理员)")
-	quiet          = flag.Bool("quiet", false, "安静模式，仅输出错误（日志文件仍记录）")
-	samples        = flag.Int("samples", 1, "单源连续采样次数（N>1 时多次采样取中位偏移，抵御单次网络抖动）")
-	sampleTolMs    = flag.Int64("sample-tolerance-ms", 100, "多次采样的偏移波动容差(ms)：最大-最小偏移超过该值则本次判为源不稳定")
-	hookURL        = flag.String("hook-url", "", "同步事件 Webhook 地址，事件后 POST JSON（字段: event/source/offset_ms/delay_ms/error/time；仅 http/https）")
-	hookEvents     = flag.String("hook-events", "synced,failed,rejected", "钩子触发事件，逗号分隔: synced,failed,rejected,skipped")
-	httpTimeLayout = flag.String("http-time-layout", "", "HTTP 源自定义时间布局（Go time layout，如 \"2006-01-02 15:04:05\"），优先于内置格式解析")
+	configFile      = flag.String("config", "", "配置文件路径（默认: 可执行文件同目录/goTimeSync.json）。run 模式每次循环重读")
+	source          = flag.String("source", "ntp", "单源模式时间源: ntp | http（未指定 -chain 时生效）")
+	chain           = flag.String("chain", "", "主备链：按顺序尝试，用逗号分隔。每项如 ntp:pool.ntp.org:123 或 http://127.0.0.1:8080/time")
+	ntpServer       = flag.String("ntp-server", "pool.ntp.org:123", "NTP 服务器地址 (source=ntp 时生效)")
+	httpURL         = flag.String("http-url", "http://127.0.0.1:8080/time", "HTTP 时间服务器地址 (source=http 时生效)")
+	httpMethod      = flag.String("http-method", "", "HTTP 时间源请求方法 (get|post，默认 get)")
+	interval        = flag.Int("interval", 3600, "同步间隔（秒），run 模式生效")
+	check           = flag.Bool("check", false, "仅检查时间偏差，不修改系统时间")
+	timeoutSec      = flag.Int("timeout", 5, "单次请求超时（秒）")
+	logFile         = flag.String("log", "", "日志根目录；日志按 该目录/年月/日.log 逐日写入（quiet 时不输出控制台）")
+	statusFile      = flag.String("status-file", "", "同步状态文件路径（默认: 同目录/goTimeSync.status.json）")
+	minOffset       = flag.Int64("min-offset", 0, "偏移阈值(ms)：绝对值小于该值则跳过设置（0=不限制）")
+	maxOffset       = flag.Int64("max-offset", 0, "大跳保护(ms)：绝对值大于该值视为异常源，拒绝设置并尝试下一个（0=不限制）")
+	strategy        = flag.String("strategy", "fallback", "多源策略: fallback(顺序试错) | best(并发择优，取最小延时)")
+	serverAddr      = flag.String("server-addr", ":8080", "HTTP 时间服务器监听地址 (server 模式)")
+	serverNTP       = flag.Bool("server-ntp", true, "server 模式下是否后台用 NTP 校准本机时钟")
+	serverNTPServe  = flag.Bool("server-ntp-serve", true, "server 模式下是否同时启动 NTP 服务器(UDP)，使本机兼作 NTP 时间源")
+	serverNTPPort   = flag.String("server-ntp-port", "123", "NTP 服务器监听端口 (server 模式, 默认 123，需管理员)")
+	serverTCPBuffer = flag.Int("server-tcp-buffer", 0, "server TCP socket 收发缓冲区字节数（0=系统默认）")
+	serverUDPBuffer = flag.Int("server-udp-buffer", 0, "server UDP socket 收发缓冲区字节数（0=系统默认）")
+	quiet           = flag.Bool("quiet", false, "安静模式，仅输出错误（日志文件仍记录）")
+	samples         = flag.Int("samples", 1, "单源连续采样次数（N>1 时多次采样取中位偏移，抵御单次网络抖动）")
+	sampleTolMs     = flag.Int64("sample-tolerance-ms", 100, "多次采样的偏移波动容差(ms)：最大-最小偏移超过该值则本次判为源不稳定")
+	hookURL         = flag.String("hook-url", "", "同步事件 Webhook 地址，事件后 POST JSON（字段: event/source/offset_ms/delay_ms/error/time；仅 http/https）")
+	hookEvents      = flag.String("hook-events", "synced,failed,rejected", "钩子触发事件，逗号分隔: synced,failed,rejected,skipped")
+	httpTimeLayout  = flag.String("http-time-layout", "", "HTTP 源自定义时间布局（Go time layout，如 \"2006-01-02 15:04:05\"），优先于内置格式解析")
 )
 
 // timeSource 表示主备链中的一个时间源。
@@ -161,6 +163,10 @@ func main() {
 			os.Exit(1)
 		}
 	case "server":
+		if *serverTCPBuffer < 0 || *serverUDPBuffer < 0 {
+			fmt.Fprintln(os.Stderr, "配置错误: socket 缓冲区大小不能为负数")
+			os.Exit(1)
+		}
 		ec := resolveConfig()
 		if err := validateConfig(ec); err != nil {
 			fmt.Fprintf(os.Stderr, "配置错误: %v\n", err)
@@ -170,7 +176,7 @@ func main() {
 		installSignalHandler()
 		stopNTP := func() {}
 		if *serverNTPServe {
-			stop, err := startNTPServer(":" + *serverNTPPort)
+			stop, err := startNTPServer(":"+*serverNTPPort, *serverUDPBuffer)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "警告: NTP 服务器启动失败，仅启用 HTTP 时间服务器: %v\n", err)
 			} else {
@@ -184,6 +190,9 @@ func main() {
 			stopNTP()
 			closeLog()
 			os.Exit(1)
+		}
+		if err := tuneTCPListener(ln, *serverTCPBuffer); err != nil {
+			logf("server: TCP socket 缓冲区调优失败(继续使用系统默认值): %v", err)
 		}
 		srv := newTimeHTTPServer(ec, *serverAddr, *serverNTP)
 		logf("HTTP 时间服务器已启动: http://%s/time", *serverAddr)
@@ -621,6 +630,8 @@ server 模式参数:
   -server-ntp bool          后台用 NTP 校准本机时钟（默认 true）
   -server-ntp-serve bool    同时启动 NTP 服务器(UDP)，使本机兼作 NTP 时间源（默认 true）
   -server-ntp-port string   NTP 服务器端口（默认 123，需管理员；若被占用可改用其它端口）
+  -server-tcp-buffer int    TCP socket 收发缓冲区字节数（默认 0=系统默认）
+  -server-udp-buffer int    UDP socket 收发缓冲区字节数（默认 0=系统默认）
 
 示例:
   # 单源
