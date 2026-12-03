@@ -50,6 +50,7 @@ master:
           image: rust:1.100
           script: |
             set -e
+            rustup component add rustfmt clippy
             cargo fmt --manifest-path rust/Cargo.toml -- --check
             cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
             cargo test --manifest-path rust/Cargo.toml
@@ -146,6 +147,7 @@ master:
           image: rust:1.100
           script: |
             set -e
+            rustup component add rustfmt clippy
             cargo fmt --manifest-path rust/Cargo.toml -- --check
             cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
             cargo test --manifest-path rust/Cargo.toml
@@ -232,6 +234,7 @@ master:
           image: rust:1.100
           script: |
             set -e
+            rustup component add rustfmt clippy
             cargo fmt --manifest-path rust/Cargo.toml -- --check
             cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
             cargo test --manifest-path rust/Cargo.toml
