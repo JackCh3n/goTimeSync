@@ -1,6 +1,10 @@
 # 编译产物
 goTimeSync
 goTimeSync.exe
+goTimeSync-client
+goTimeSync-client.exe
+/rust/target/
+/target/
 
 # Go 构建缓存
 *.test

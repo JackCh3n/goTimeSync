@@ -1,0 +1,12 @@
+[package]
+name = "gotimesync"
+version = "0.1.0"
+edition = "2021"
+description = "HTTP and NTP time server compatible with goTimeSync server"
+
+[[bin]]
+name = "goTimeSync"
+path = "src/main.rs"
+
+[dependencies]
+socket2 = { version = "0.5", features = ["all"] }

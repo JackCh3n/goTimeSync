@@ -10,8 +10,48 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+  version:
+    name: compute version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compute version (1.00 + 0.01 * commit count)
+        id: ver
+        shell: bash
+        run: |
+          COUNT=$(git rev-list --count HEAD)
+          VERSION=$(awk "BEGIN{printf \"%.2f\", 1.0 + 0.01 * $COUNT}")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Computed version: v$VERSION (commits=$COUNT)"
+
+  test:
+    name: test
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test Go and Rust
+        shell: bash
+        run: |
+          go vet ./...
+          go test ./...
+          cargo fmt --manifest-path rust/Cargo.toml -- --check
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path rust/Cargo.toml
+
+  build-go:
+    name: build client ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: version
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,77 +66,89 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-
-      - name: Compute version (1.00 + 0.01 * commit count)
-        id: ver
-        run: |
-          COUNT=$(git rev-list --count HEAD)
-          VERSION=$(awk "BEGIN{printf \"%.2f\", 1.0 + 0.01 * $COUNT}")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Computed version: v$VERSION (commits=$COUNT)"
-
-      - name: Build
+      - name: Build Go client
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+        shell: bash
         run: |
           mkdir -p dist
-          go build -ldflags "-s -w -X main.Version=${{ steps.ver.outputs.version }}" \
-            -o "dist/goTimeSync-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" .
-
+          go build -ldflags "-s -w -X main.Version=${{ needs.version.outputs.version }}" \
+            -o "dist/goTimeSync-client-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" .
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: goTimeSync-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/goTimeSync-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
+          name: goTimeSync-client-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/goTimeSync-client-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
+
+  build-rust:
+    name: build server ${{ matrix.platform }}/${{ matrix.arch }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: windows, arch: amd64, ext: ".exe" }
+          - { os: ubuntu-latest,  platform: linux,   arch: amd64, ext: "" }
+          - { os: macos-14,       platform: darwin,  arch: amd64, ext: "" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust server
+        env:
+          GOTIMESYNC_VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          cargo build --release --manifest-path rust/Cargo.toml
+          mkdir -p dist
+          cp "rust/target/release/goTimeSync${{ matrix.ext }}" \
+            "dist/goTimeSync-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.ext }}"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: goTimeSync-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/goTimeSync-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.ext }}
 
   release:
     name: create release
-    needs: build
+    needs: [version, build-go, build-rust]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Compute version
-        id: ver
-        run: |
-          COUNT=$(git rev-list --count HEAD)
-          VERSION=$(awk "BEGIN{printf \"%.2f\", 1.0 + 0.01 * $COUNT}")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-
       - name: Generate checksums
+        shell: bash
         run: |
           cd dist
-          sha256sum * > goTimeSync-${{ steps.ver.outputs.version }}-sha256.txt
-          cat goTimeSync-${{ steps.ver.outputs.version }}-sha256.txt
-
+          sha256sum * > goTimeSync-${{ needs.version.outputs.version }}-sha256.txt
+          cat goTimeSync-${{ needs.version.outputs.version }}-sha256.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: goTimeSync v${{ steps.ver.outputs.version }}
+          tag_name: v${{ needs.version.outputs.version }}
+          name: goTimeSync v${{ needs.version.outputs.version }}
           body: |
-            goTimeSync v${{ steps.ver.outputs.version }}
-            - NTP / 内网 HTTP 双协议时间源
+            goTimeSync v${{ needs.version.outputs.version }}
+            - Rust 高性能 NTP / 内网 HTTP 时间服务器（主程序）
+            - Go 客户端保留 run/once/install/doctor/service 等功能
             - 主备链(-chain) 与多上游择优(-strategy best)
             - 偏移阈值(-min-offset) 与大跳保护(-max-offset)
             - 配置文件(goTimeSync.json) 驱动、日志落盘(-log)、状态文件(-status-file)
-            - server 模式可同时充当 NTP+HTTP 时间源
-            - 跨平台：Windows / Linux(amd64,arm64) / macOS(amd64,arm64)
+            - Rust 服务端：Windows / Linux / macOS
+            - Go 客户端：Windows / Linux / macOS（含 arm64）
           files: |
             dist/goTimeSync-*
         env:

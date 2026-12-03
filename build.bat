@@ -9,10 +9,31 @@ set /a VER_CENTS=100+COUNT
 set VER=%VER_CENTS:~0,-2%.%VER_CENTS:~-2%
 
 echo 构建 goTimeSync v%VER%  (基于 %COUNT% 次提交)
-go build -ldflags "-X main.Version=%VER%" -o goTimeSync.exe .
+where cargo >nul 2>nul
 if errorlevel 1 (
-    echo [错误] 编译失败，请确认已安装 Go 且 go 在 PATH 中。
+    echo [错误] 未找到 cargo，请先安装 Rust 工具链。
     pause
     exit /b 1
 )
-echo 完成: goTimeSync.exe  (v%VER%)
+set GOTIMESYNC_VERSION=%VER%
+cargo build --release --manifest-path "rust\Cargo.toml"
+if errorlevel 1 (
+    echo [错误] Rust 服务端编译失败。
+    pause
+    exit /b 1
+)
+copy /y "rust\target\release\goTimeSync.exe" "goTimeSync.exe" >nul
+
+where go >nul 2>nul
+if errorlevel 1 (
+    echo [错误] 未找到 go，请先安装 Go 1.22 或更高版本。
+    pause
+    exit /b 1
+)
+go build -ldflags "-s -w -X main.Version=%VER%" -o goTimeSync-client.exe .
+if errorlevel 1 (
+    echo [错误] Go 客户端编译失败。
+    pause
+    exit /b 1
+)
+echo 完成: goTimeSync.exe + goTimeSync-client.exe  (v%VER%)

@@ -2,7 +2,7 @@
 
 > 🔗 GitHub 仓库：https://github.com/JackCh3n/goTimeSync
 
-轻量级跨平台时间同步小工具（Go 编写，**零外部依赖**），支持 **Windows / Linux / macOS**。
+轻量级跨平台时间同步工具，采用 **Rust 高性能服务端 + Go 客户端** 双实现，支持 **Windows / Linux / macOS**。主程序 `goTimeSync` 由 Rust 构建，负责 `server` / `version` / `help`；`run`、`once`、`install`、`doctor`、`service` 等子命令自动转发给同目录的 `goTimeSync-client`。
 
 兼容 **NTP 协议** 与 **内网 HTTP 时间源** 两种方式，支持按秒级间隔定时同步系统时钟，并可注册为系统开机启动。
 
@@ -10,25 +10,36 @@
 
 - **NTP 客户端**：依据 RFC5905 用 4 个时间戳（t0/t1/t2/t3）计算时间偏移与网络延时，毫秒级校准。
 - **内网 HTTP 时间源**：请求内网地址，按 `RTT/2` 估算偏移并校准系统时间。
-- **内置 HTTP 时间服务器**（`server` 模式）：把本机变成内网时间源，对外提供 `/time` 接口（可选后台用 NTP 自校准）。
-- **内置 NTP 服务器**（`server` 模式，UDP 123）：`server` 模式可同时启动 NTP 服务端与 HTTP 服务端，使本机**同时充当 NTP + HTTP 双协议时间源**，对内网其它机器提供时间（需管理员，且 123 端口未被占用）。
+- **内置 HTTP 时间服务器**（`server` 模式，Rust）：把本机变成内网时间源，对外提供 `/time` 接口。
+- **内置 NTP 服务器**（`server` 模式，Rust，UDP 123）：`server` 模式可同时启动 NTP 服务端与 HTTP 服务端，使本机**同时充当 NTP + HTTP 双协议时间源**；`-server-ntp=true` 时自动调用同目录 Go 客户端按周期校准本机时钟（需管理员，且 123 端口未被占用）。
 - **定时同步**：`-interval` 指定秒数，循环执行；同步失败自动退避重试（30s→2m→10m），成功后恢复正周期。
 - **只读检查**：`-check` 只打印偏差，不修改系统时间。
 - **多次采样防抖**：`-samples N` 连续采样取中位偏移，波动超 `-sample-tolerance-ms` 判为不稳定源并尝试下一个。
 - **环境诊断**：`doctor` 一条命令体检管理员权限、端口占用、时间源连通性与配置文件。
 - **事件 Webhook**：`-hook-url` 在同步成功/失败/大跳拒绝时 POST JSON 通知，便于接入告警。
-- **Windows 原生服务**：`service install` 注册 SCM 服务（开机自启 + 崩溃自动重启），`run`/`server` 均支持 Ctrl+C/SIGTERM 优雅退出。
+- **Windows 原生服务**：`service install` 注册 SCM 服务（开机自启 + 崩溃自动重启），由 Go 客户端提供；`run` 支持 Ctrl+C/SIGTERM 优雅退出。
 - **开机启动**：`install` 注册系统级计划任务（SYSTEM 账户，无需登录用户即运行）。
 
 ## 编译
 
-需要 Go 1.22+。
+需要 Rust stable（`rustc` / `cargo`）与 Go 1.22+。
 
-- **推荐（自动注入版本号）**：双击 `build.bat`，版本号按 `1.00 + 0.01 × git 提交次数` 自动计算并通过 `-ldflags` 注入 `main.Version`。
-- 手动编译：`go build -o goTimeSync.exe .`（此时 `version` 子命令显示 `dev`）。
-- **CI 自动发版**：推送即自动构建并发布。`.cnb.yml`（cnb.cool）与 `.github/workflows/release.yml`（GitHub Actions）行为对齐：vet+test → 5 平台交叉编译（windows/linux/darwin × amd64/arm64）→ SHA256 校验和 → 创建 Release 并上传附件；master 推送与手动触发按提交数取版本号，推送 `v*` Tag 则以 Tag 名发版。
+- **推荐（自动注入版本号）**：Windows 双击 `build.bat`，生成 `goTimeSync.exe`（Rust 主程序）与 `goTimeSync-client.exe`（Go 客户端）；Linux/macOS 执行 `make build`，生成 `goTimeSync` 与 `goTimeSync-client`。
+- 手动编译：
 
-版本规则：每提交一次递增 0.01（如第 9 次提交为 `v1.09`），`version` 子命令与 `build.bat` 均遵循此规则。
+```bash
+# Rust 主程序
+GOTIMESYNC_VERSION=dev cargo build --release --manifest-path rust/Cargo.toml
+cp rust/target/release/goTimeSync ./goTimeSync
+
+# Go 客户端
+go build -o goTimeSync-client .
+```
+
+- **测试**：`make test`（Rust fmt/clippy/单元/集成测试 + Go test/vet）。
+- **CI 自动发版**：推送即自动构建并发布。`.cnb.yml`（cnb.cool）与 `.github/workflows/release.yml`（GitHub Actions）会运行 Go/Rust 测试，构建 Rust 服务端与 Go 客户端，生成 SHA256 校验和并创建 Release；master 推送与手动触发按提交数取版本号，推送 `v*` Tag 则以 Tag 名发版。
+
+版本规则：每提交一次递增 0.01（如第 9 次提交为 `v1.09`），`version` 子命令与构建脚本均遵循此规则。
 
 ## 使用
 
@@ -44,6 +55,8 @@ goTimeSync service install|uninstall|start|stop|status
                                     Windows 原生服务（崩溃自动重启，需管理员，仅 Windows）
 goTimeSync version                  查看版本
 ```
+
+`server` 由 Rust 直接处理；其他子命令会转发给同目录的 `goTimeSync-client`（Windows 为 `goTimeSync-client.exe`）。因此发布包必须同时包含这两个文件，不能只复制主程序。
 
 ### 通用参数
 
@@ -281,11 +294,12 @@ goTimeSync.exe service uninstall                                            # �
 
 ## 性能与高并发建议
 
-- `/time` 热路径使用固定 JSON 拼接与 `sync.Pool` 复用响应缓冲区，避免每请求 `map`、反射编码器和临时切片分配；当前微基准为 **0 B/op、0 allocs/op**。
-- NTP 服务端复用请求/响应缓冲区，避免每个 UDP 报文分配响应切片。Windows 上多 goroutine 争用同一 UDP socket 实测会降低吞吐，因此保留单读循环。
+- Rust 主服务端复用 HTTP 行缓冲、路由 enum 与 `/time` 响应体缓冲，NTP 复用请求/响应缓冲区，避免每请求分配。
+- Go 客户端保留原有实现；Go 版服务端热路径也使用固定 JSON 拼接与 `sync.Pool`，微基准为 **0 B/op、0 allocs/op**。
 - 时间同步通常是低频轮询，不建议追求大量短连接。客户端应复用 HTTP keep-alive；内网批量探测可使用少量连接配合 HTTP/1.1 流水线，比单纯提高连接数更有效。
-- 本机参考压测（Windows，AMD Ryzen 7 7840HS；108 测试机为 2 核 Linux）：Go 服务 HTTP 峰值约 **18 万 QPS**，NTP 峰值约 **9 万 QPS**，均无请求失败。该结果与硬件、网卡、系统防火墙和压测端有关，不作为跨环境承诺。
-- 可复现微基准：
+- Go 服务端参考压测（Windows，AMD Ryzen 7 7840HS；108 测试机为 2 核 Linux）：HTTP 峰值约 **18 万 QPS**，NTP 峰值约 **9 万 QPS**。
+- Rust 服务端同机同客户端参考压测：HTTP 峰值约 **34 万 QPS**，NTP 约 **68k–94k QPS**；CentOS 虚拟机跨机 HTTP 峰值约 **24.7 万 QPS**。详细条件与数据见 [`rust/README.md`](rust/README.md)。所有结果均与硬件、网卡、系统防火墙和压测端有关，不作为跨环境承诺。
+- Go 服务端可复现微基准：
 
 ```bash
 go test -run '^$' -bench 'Benchmark(TimeHandler|BuildNTPResponseInto)$' -benchmem

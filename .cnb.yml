@@ -1,11 +1,11 @@
 # ============================================================
 # goTimeSync — CNB.cool 云原生构建流水线
 # 与 .github/workflows/release.yml（GitHub Actions）行为对齐：
-#   - 推送到 master：vet+test → 构建 5 个平台二进制 → 生成校验和
+#   - 推送到 master：Go/Rust vet+test → 构建 Go 客户端 5 平台与 Rust Linux 服务端
 #     → 版本号取 1.00 + 0.01 * 提交数（与 build.bat / release.yml 一致）
 #     → 创建 Release → 上传二进制与校验和附件
 #   - 推送 tag（如 git tag v1.19）：正式发版，版本号取 Tag 名
-#   - PR：跑 go vet + go test 做质量门禁
+#   - PR：跑 go vet + go test + cargo test 做质量门禁
 #   - 手动触发（web_trigger）：与 master push 相同流程
 # 注意：不使用 YAML anchor（&xxx / <<: *xxx），CNB 解析器对其支持不可靠，
 #       全部显式展开。平台矩阵少（5 个），直接内联脚本，不依赖 scripts/ 目录。
@@ -23,6 +23,9 @@ master:
         - "*.go"
         - "go.mod"
         - "go.sum"
+        - "rust/**"
+        - "rust/Cargo.lock"
+        - "Makefile"
         - ".cnb.yml"
       stages:
         # 版本号 = 1.00 + 0.01 * 提交数（与 build.bat / release.yml 同一公式）
@@ -43,6 +46,14 @@ master:
             go vet ./...
             go test ./...
 
+        - name: test-rust
+          image: rust:1.100
+          script: |
+            set -e
+            cargo fmt --manifest-path rust/Cargo.toml -- --check
+            cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+            cargo test --manifest-path rust/Cargo.toml
+
         # 5 平台交叉编译（与 release.yml 矩阵一致，CGO 关闭避免交叉编译失败）
         - name: build-binaries
           script: |
@@ -51,7 +62,7 @@ master:
             b() {
               GOOS=$1 GOARCH=$2 CGO_ENABLED=0 \
                 go build -ldflags "-s -w -X main.Version=$RELEASE_VERSION" \
-                -o "dist/goTimeSync-$1-$2$3" .
+                -o "dist/goTimeSync-client-$1-$2$3" .
             }
             b windows amd64 .exe
             b linux amd64 ""
@@ -59,6 +70,14 @@ master:
             b darwin amd64 ""
             b darwin arm64 ""
             ls -lh dist/
+
+        - name: build-rust-server
+          image: rust:1.100
+          script: |
+            set -e
+            GOTIMESYNC_VERSION=$RELEASE_VERSION cargo build --release --manifest-path rust/Cargo.toml
+            cp rust/target/release/goTimeSync dist/goTimeSync-linux-amd64
+            ls -lh dist/goTimeSync-linux-amd64
 
         # 生成 SHA256 校验和（与 release.yml 一致）
         - name: checksums
@@ -76,15 +95,16 @@ master:
             title: goTimeSync v$RELEASE_VERSION
             description: |
               goTimeSync v$RELEASE_VERSION
-              - NTP / 内网 HTTP 双协议时间源
+              - Rust 高性能 NTP / 内网 HTTP 时间服务器（主程序）
+              - Go 客户端保留 run/once/install/doctor/service 等功能
               - 主备链(-chain) 与多上游择优(-strategy best)
               - 偏移阈值(-min-offset) 与大跳保护(-max-offset)
               - 配置文件(goTimeSync.json) 驱动、日志落盘(-log)、状态文件(-status-file)
               - server 模式可同时充当 NTP+HTTP 时间源
-              - 跨平台：Windows / Linux(amd64,arm64) / macOS(amd64,arm64)
+              - Rust 服务端：Linux(amd64)；Go 客户端：Windows / Linux / macOS
             latest: true
 
-        # 上传 5 个平台二进制与校验和为 Release 附件
+        # 上传 Go 客户端 5 平台、Rust Linux 服务端与校验和为 Release 附件
         - name: upload-attachments
           image: cnbcool/attachments:latest
           settings:
@@ -122,6 +142,14 @@ master:
             go vet ./...
             go test ./...
 
+        - name: test-rust
+          image: rust:1.100
+          script: |
+            set -e
+            cargo fmt --manifest-path rust/Cargo.toml -- --check
+            cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+            cargo test --manifest-path rust/Cargo.toml
+
         - name: build-binaries
           script: |
             set -e
@@ -129,7 +157,7 @@ master:
             b() {
               GOOS=$1 GOARCH=$2 CGO_ENABLED=0 \
                 go build -ldflags "-s -w -X main.Version=$RELEASE_VERSION" \
-                -o "dist/goTimeSync-$1-$2$3" .
+                -o "dist/goTimeSync-client-$1-$2$3" .
             }
             b windows amd64 .exe
             b linux amd64 ""
@@ -137,6 +165,14 @@ master:
             b darwin amd64 ""
             b darwin arm64 ""
             ls -lh dist/
+
+        - name: build-rust-server
+          image: rust:1.100
+          script: |
+            set -e
+            GOTIMESYNC_VERSION=$RELEASE_VERSION cargo build --release --manifest-path rust/Cargo.toml
+            cp rust/target/release/goTimeSync dist/goTimeSync-linux-amd64
+            ls -lh dist/goTimeSync-linux-amd64
 
         - name: checksums
           script: |
@@ -152,12 +188,13 @@ master:
             title: goTimeSync v$RELEASE_VERSION
             description: |
               goTimeSync v$RELEASE_VERSION（正式发版）
-              - NTP / 内网 HTTP 双协议时间源
+              - Rust 高性能 NTP / 内网 HTTP 时间服务器（主程序）
+              - Go 客户端保留 run/once/install/doctor/service 等功能
               - 主备链(-chain) 与多上游择优(-strategy best)
               - 偏移阈值(-min-offset) 与大跳保护(-max-offset)
               - 配置文件(goTimeSync.json) 驱动、日志落盘(-log)、状态文件(-status-file)
               - server 模式可同时充当 NTP+HTTP 时间源
-              - 跨平台：Windows / Linux(amd64,arm64) / macOS(amd64,arm64)
+              - Rust 服务端：Linux(amd64)；Go 客户端：Windows / Linux / macOS
             latest: true
 
         - name: upload-attachments
@@ -191,6 +228,14 @@ master:
             go vet ./...
             go test ./...
 
+        - name: test-rust
+          image: rust:1.100
+          script: |
+            set -e
+            cargo fmt --manifest-path rust/Cargo.toml -- --check
+            cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+            cargo test --manifest-path rust/Cargo.toml
+
         - name: build-binaries
           script: |
             set -e
@@ -198,7 +243,7 @@ master:
             b() {
               GOOS=$1 GOARCH=$2 CGO_ENABLED=0 \
                 go build -ldflags "-s -w -X main.Version=$RELEASE_VERSION" \
-                -o "dist/goTimeSync-$1-$2$3" .
+                -o "dist/goTimeSync-client-$1-$2$3" .
             }
             b windows amd64 .exe
             b linux amd64 ""
@@ -206,6 +251,14 @@ master:
             b darwin amd64 ""
             b darwin arm64 ""
             ls -lh dist/
+
+        - name: build-rust-server
+          image: rust:1.100
+          script: |
+            set -e
+            GOTIMESYNC_VERSION=$RELEASE_VERSION cargo build --release --manifest-path rust/Cargo.toml
+            cp rust/target/release/goTimeSync dist/goTimeSync-linux-amd64
+            ls -lh dist/goTimeSync-linux-amd64
 
         - name: checksums
           script: |
@@ -221,12 +274,13 @@ master:
             title: goTimeSync v$RELEASE_VERSION
             description: |
               goTimeSync v$RELEASE_VERSION（手动发布）
-              - NTP / 内网 HTTP 双协议时间源
+              - Rust 高性能 NTP / 内网 HTTP 时间服务器（主程序）
+              - Go 客户端保留 run/once/install/doctor/service 等功能
               - 主备链(-chain) 与多上游择优(-strategy best)
               - 偏移阈值(-min-offset) 与大跳保护(-max-offset)
               - 配置文件(goTimeSync.json) 驱动、日志落盘(-log)、状态文件(-status-file)
               - server 模式可同时充当 NTP+HTTP 时间源
-              - 跨平台：Windows / Linux(amd64,arm64) / macOS(amd64,arm64)
+              - Rust 服务端：Linux(amd64)；Go 客户端：Windows / Linux / macOS
             latest: true
 
         - name: upload-attachments
